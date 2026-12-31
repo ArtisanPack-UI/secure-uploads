@@ -13,7 +13,7 @@ This package is part of the **ArtisanPack UI Security 2.0** split. The 1.x secur
 - **Validation pipeline** — MIME sniffing, magic-byte verification, extension allow/blocklists, size limits, double-extension and null-byte trick detection, EXIF stripping
 - **Malware scanning** — pluggable scanners with shipped implementations for ClamAV (socket + binary), VirusTotal (API + by-hash), and a no-op Null scanner for dev / CI
 - **Secure storage** — files stored outside the public root, served only via signed URLs through the bundled `SecureFileController`
-- **Quarantine workflow** — async scanning quarantines files until `security:scan-quarantine` clears them
+- **Quarantine workflow** — async scanning keeps files from being served until `security:scan-quarantine` clears them
 - **`HasSecureFiles` Eloquent concern** — attach validated, scanned files to any model via a `morphMany` relationship
 - **Events** — observe `FileUploaded`, `FileUploadRejected`, `FileServed`, `MalwareDetected`
 - **Middleware + rate limiting** — `validate.upload`, `scan.upload`, `FileUploadRateLimiter`

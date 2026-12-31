@@ -130,6 +130,7 @@ class ScannerTest extends TestCase
                         'last_analysis_stats' => [
                             'malicious'  => 0,
                             'suspicious' => 0,
+                            'undetected' => 60,
                         ],
                     ],
                 ],

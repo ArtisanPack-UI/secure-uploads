@@ -18,6 +18,7 @@ namespace ArtisanPackUI\SecureUploads\Http\Middleware;
 use ArtisanPackUI\SecureUploads\Contracts\MalwareScannerInterface;
 use ArtisanPackUI\SecureUploads\Events\MalwareDetected;
 use ArtisanPackUI\SecureUploads\FileUpload\RequestContext;
+use ArtisanPackUI\SecureUploads\FileUpload\ScanPolicy;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -44,6 +45,11 @@ class ScanUploadedFiles
     {
         // Skip if malware scanning is disabled
         if ( ! config( 'artisanpack.secure-uploads.malwareScanning.enabled', false ) ) {
+            return $next( $request );
+        }
+
+        // The null scanner looks at nothing, so nothing may be marked as passed
+        if ( ! ScanPolicy::isScanning( $this->scanner ) ) {
             return $next( $request );
         }
 
@@ -108,7 +114,8 @@ class ScanUploadedFiles
                 return $this->malwareDetectedResponse( $request, $key, $result->threatName );
             }
 
-            if ( $result->hasError() ) {
+            // An unfinished scan is no more of an answer than a failed one
+            if ( ! $result->isClean() ) {
                 if ( config( 'artisanpack.secure-uploads.malwareScanning.failOnScanError', true ) ) {
                     return $this->scanErrorResponse( $request, $key );
                 }
@@ -155,6 +162,11 @@ class ScanUploadedFiles
             $path = '' === $prefix ? (string) $key : "{$prefix}.{$key}";
 
             if ( $value instanceof UploadedFile ) {
+                // `files[a.b]` and `files[a][b]` have the same path.
+                while ( isset( $out[ $path ] ) ) {
+                    $path .= '*';
+                }
+
                 $out[ $path ] = $value;
 
                 continue;

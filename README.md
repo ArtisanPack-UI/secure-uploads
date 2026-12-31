@@ -10,7 +10,7 @@ This package is part of the **ArtisanPack UI Security 2.0** split — the upload
 - **Validation rules** — `SafeFilename`, `SecureFile` (drop-in `Rule` classes for Form Requests)
 - **Pluggable malware scanning** — `ClamAvScanner` (Unix socket or binary), `VirusTotalScanner` (API + by-hash short-circuit), `NullScanner` (dev / CI default)
 - **Secure storage** (`SecureFileStorageService`) — files stored outside the public root, served only via signed URLs through the bundled `SecureFileController`
-- **Quarantine workflow** — files flagged by async scanning live in a quarantine area until cleared by `security:scan-quarantine`
+- **Quarantine workflow** — files waiting for an async scan aren't served until `security:scan-quarantine` clears them
 - **Upload rate limiting** (`FileUploadRateLimiter`)
 - **Middleware** — `validate.upload`, `scan.upload`
 - **Eloquent concern** — `HasSecureFiles` adds `attachSecureFile`, `secureImages`, `secureDocuments`, etc. to any model that owns uploaded files

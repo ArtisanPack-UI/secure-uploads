@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-31
+
+### Upgrading
+
+If malware scanning is enabled, signed URLs now refuse every file that hasn't been scanned, including files from before scanning was switched on and files whose scan failed. Run `php artisan security:scan-quarantine --limit=1000` right after upgrading, and again until no file is `pending` or `error`. Sites that don't scan aren't affected, except that infected and quarantined files are refused there too.
+
+If scanning was enabled with the `null` driver, files were marked `clean` without being scanned. They can't be told apart from scanned ones, so set `scan_status` back to `pending` for files from that time, and scan them again with a real scanner.
+
+With VirusTotal, 1.0.1 could also mark a file `clean` before any engine had analyzed it. These can't be told apart either. Set `scan_status` back to `pending` for the files you scanned with VirusTotal, and scan them again. Signed URLs refuse them until then, and the scan counts against your VirusTotal quota.
+
+### Security
+
+- Signed URLs no longer serve files that are infected (451), or that are quarantined, waiting for a scan or couldn't be scanned (423).
+- `store()` and `attachSecureFile()` now refuse a file when the scanner is down or fails and `failOnScanError` is on, as documented. They used to store and serve it. A file is now scanned before it is written to the disk.
+- `validate.upload` now checks files in fields that are nested more than one level deep.
+- `validate.upload` and `scan.upload` now check every file when two field names have the same path, such as `files[a.b]` and `files[a][b]`.
+- With scanning enabled but no scanner chosen, files are no longer marked `clean`, `scan.upload` no longer marks the request as passed, and `security:scan-quarantine` stops with an error.
+- ClamAV: a find is no longer recorded as an error when `clamscan` also prints a warning, or as clean when the path contains `: OK`.
+- VirusTotal: a file that no engine has analyzed yet is `pending` instead of `clean`, and results cached by earlier versions are no longer used.
+- `scan.upload` no longer treats an unfinished scan as passed.
+- Served files have `X-Content-Type-Options: nosniff`.
+
+### Fixed
+
+- ClamAV: when the daemon can't open a file, for example because it runs as another user, it is sent the contents instead. Files over the daemon's `StreamMaxLength` still can't be scanned this way.
+- `security:cleanup-files` no longer deletes files that are attached to a record. Pass `--include-attached` for that. Infected and quarantined files are kept unless you pass `--only-infected`.
+- `security:scan-quarantine` scans new files before it retries failed ones, can scan files on cloud disks, and carries on when a scanner throws.
+- VirusTotal: errors and unfinished scans are no longer cached for a day, and `timeout` and `detectionThreshold` from the config are used.
+- The docs described options and steps that don't exist: `--older-than`, `--disk`, `--driver`, a per-call `async` option, and moving files in and out of quarantine during async scans.
+
 ## [1.0.1] - 2026-06-14
 
 ### Changed

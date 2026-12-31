@@ -8,7 +8,7 @@ Three shipped scanner implementations satisfy `MalwareScannerInterface`. Pick on
 
 ## `null` (default)
 
-No-op scanner. Every scan returns "clean". Use in dev, CI, and as a kill-switch.
+No-op scanner: it looks at nothing. Files stay `pending`, never `clean`, even with scanning enabled. Use in dev, CI, and as a kill-switch.
 
 ```dotenv
 SECURE_UPLOADS_MALWARE_DRIVER=null

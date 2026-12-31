@@ -47,6 +47,13 @@ You're either:
 
 Hardcode the disk in your call or set up matching disks across environments.
 
+## Signed URLs return 423
+
+The file is waiting for a scan, couldn't be scanned, or is quarantined.
+
+- **Waiting or failed (`scan_status` is `pending` or `error`).** This also happens to files from before you switched scanning on. Run `php artisan security:scan-quarantine` until none are left. Each run takes up to 100 files unless you raise `--limit`.
+- **Quarantined (`metadata` has `quarantined_at`).** A scan doesn't release these, even when it finds nothing. Review the file, then remove the marker as shown in [Recovering an infected file](advanced/quarantine-workflow.md#recovering-an-infected-file-false-positive).
+
 ## Quarantine queue isn't draining
 
 Check three things:
@@ -60,7 +67,7 @@ Check three things:
 The event fires after successful storage. If you're not seeing it:
 
 - For sync mode, the upload must have completed (validation passed, scan returned clean, file written, DB row created). Validation failure fires `FileUploadRejected` instead; scan failure fires `MalwareDetected`.
-- For async mode, `FileUploaded` fires from the `security:scan-quarantine` worker — not from the original request. Listen on the queue connection that runs the command.
+- For async mode, `FileUploaded` fires from the original request, before the scan. Check `scan_status` before you use the file.
 
 ## Large files time out before scanning completes
 
