@@ -39,6 +39,6 @@ Route::post('/upload', ...)->middleware(['validate.upload', 'scan.upload']);
 Event::listen(FileUploaded::class, AuditUpload::class);
 
 // Commands
-php artisan security:cleanup-files --older-than=30
+php artisan security:cleanup-files --days=30
 php artisan security:scan-quarantine
 ```

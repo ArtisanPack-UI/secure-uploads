@@ -15,9 +15,11 @@ declare( strict_types=1 );
 
 namespace ArtisanPackUI\SecureUploads\Http\Controllers;
 
+use ArtisanPackUI\SecureUploads\Contracts\MalwareScannerInterface;
 use ArtisanPackUI\SecureUploads\Contracts\SecureFileStorageInterface;
 use ArtisanPackUI\SecureUploads\Events\FileServed;
 use ArtisanPackUI\SecureUploads\FileUpload\RequestContext;
+use ArtisanPackUI\SecureUploads\FileUpload\ScanPolicy;
 use ArtisanPackUI\SecureUploads\Models\SecureUploadedFile;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -58,6 +60,8 @@ class SecureFileController extends Controller
             abort( 404, 'File not found.' );
         }
 
+        $this->refuseUnlessCleared( $file );
+
         // Check if file exists in storage
         if ( ! $file->existsInStorage() ) {
             abort( 404, 'File not found.' );
@@ -96,6 +100,8 @@ class SecureFileController extends Controller
             abort( 404, 'File not found.' );
         }
 
+        $this->refuseUnlessCleared( $file );
+
         // Check if file exists in storage
         if ( ! $file->existsInStorage() ) {
             abort( 404, 'File not found.' );
@@ -108,6 +114,20 @@ class SecureFileController extends Controller
 
         // Force download
         return $this->createFileResponse( $file, forceDownload: true );
+    }
+
+    /**
+     * Refuse a file that is infected, quarantined or still waiting for a scan.
+     *
+     * @since 1.0.2
+     */
+    protected function refuseUnlessCleared( SecureUploadedFile $file ): void
+    {
+        $status = ScanPolicy::refusalStatus( $file, app( MalwareScannerInterface::class ) );
+
+        if ( null !== $status ) {
+            abort( $status, 'This file is not available.' );
+        }
     }
 
     /**
@@ -154,9 +174,10 @@ class SecureFileController extends Controller
         $path = $file->storage_path;
 
         $headers = [
-            'Content-Type'   => $file->mime_type,
-            'Content-Length' => $file->size,
-            'Cache-Control'  => 'private, no-cache',
+            'Content-Type'           => $file->mime_type,
+            'Content-Length'         => $file->size,
+            'Cache-Control'          => 'private, no-cache',
+            'X-Content-Type-Options' => 'nosniff',
         ];
 
         $disposition                    = $forceDownload ? 'attachment' : 'inline';

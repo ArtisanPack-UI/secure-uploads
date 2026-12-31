@@ -82,7 +82,7 @@ $storage->delete($identifier);   // bool — removes disk + DB row
 $storage->quarantine($identifier);   // moves the file from its disk to the quarantine path
 ```
 
-Called automatically by the async scanning flow when a file fails its scan. You can also call it manually when reviewing flagged uploads.
+Call it when you review flagged uploads. Signed URLs refuse a quarantined file with a 423. Infected files are refused wherever they are stored.
 
 ## Pending-scan inventory
 
@@ -90,7 +90,7 @@ Called automatically by the async scanning flow when a file fails its scan. You 
 $pending = $storage->getPendingScanFiles(limit: 100);
 ```
 
-Returns a `Collection<SecureUploadedFile>` of files awaiting async scan. `security:scan-quarantine` uses this internally.
+Returns a `Collection<SecureUploadedFile>` of files awaiting async scan.
 
 ## Disk + path conventions
 

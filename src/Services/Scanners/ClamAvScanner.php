@@ -231,16 +231,25 @@ class ClamAvScanner implements MalwareScannerInterface
 
         fclose( $pipes[1] );
         fclose( $pipes[2] );
+        proc_close( $process );
 
-        $returnCode = proc_close( $process );
-        $response   = trim( $stdout . ( '' !== $stderr ? "\n" . $stderr : '' ) );
+        // proc_get_status() has already collected the exit code, and before
+        // PHP 8.3 proc_close() returns -1 after that.
+        $returnCode = $status['exitcode'];
 
-        // Return codes: 0 = clean, 1 = virus found, 2 = error
-        if ( 2 === $returnCode ) {
-            return ScanResult::error( 'ClamAV scan error: ' . $response, $this->getName() );
+        // Return codes: 0 = clean, 1 = virus found, 2 = error. Warnings go to
+        // stderr and don't change the result, so only stdout is parsed.
+        if ( 1 === $returnCode ) {
+            $result = $this->parseResponse( $stdout );
+
+            return $result->isInfected() ? $result : ScanResult::infected( 'Unknown threat', $this->getName() );
         }
 
-        return $this->parseResponse( $response );
+        if ( 0 !== $returnCode ) {
+            return ScanResult::error( 'ClamAV scan error: ' . trim( $stdout . "\n" . $stderr ), $this->getName() );
+        }
+
+        return $this->parseResponse( $stdout );
     }
 
     /**
@@ -250,21 +259,22 @@ class ClamAvScanner implements MalwareScannerInterface
     {
         $response = trim( $response );
 
-        // Check for OK result
-        if ( str_contains( $response, ': OK' ) ) {
-            return ScanResult::clean( $this->getName() );
-        }
-
-        // Check for FOUND result (virus detected)
-        if ( preg_match( '/: (.+) FOUND$/', $response, $matches ) ) {
+        // A find comes first: the path in the response can contain anything,
+        // so only the end of a line says what the result is.
+        if ( preg_match( '/^.*: (.+) FOUND\s*$/m', $response, $matches ) ) {
             $threatName = trim( $matches[1] );
 
             return ScanResult::infected( $threatName, $this->getName() );
         }
 
         // Check for ERROR
-        if ( str_contains( $response, 'ERROR' ) ) {
+        if ( preg_match( '/ERROR\s*$/m', $response ) ) {
             return ScanResult::error( 'ClamAV error: ' . $response, $this->getName() );
+        }
+
+        // Check for OK result
+        if ( preg_match( '/: OK\s*$/m', $response ) ) {
+            return ScanResult::clean( $this->getName() );
         }
 
         // Unknown response

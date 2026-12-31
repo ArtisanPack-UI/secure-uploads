@@ -55,8 +55,8 @@ class VirusTotalScanner implements MalwareScannerInterface
      */
     public function __construct(
         ?string $apiKey = null,
-        int $timeout = 60,
-        int $detectionThreshold = 1,
+        ?int $timeout = null,
+        ?int $detectionThreshold = null,
     ) {
         $config = config( 'artisanpack.secure-uploads.malwareScanning.virustotal', [] );
 
@@ -91,8 +91,7 @@ class VirusTotalScanner implements MalwareScannerInterface
         $hashResult = $this->scanByHash( $hash );
 
         if ( null !== $hashResult ) {
-            // Cache the result
-            Cache::put( $cacheKey, $hashResult->toArray(), now()->addHours( 24 ) );
+            $this->cacheVerdict( $cacheKey, $hashResult );
 
             return $hashResult;
         }
@@ -101,7 +100,7 @@ class VirusTotalScanner implements MalwareScannerInterface
         $uploadResult = $this->uploadAndScan( $filePath );
 
         if ( null !== $uploadResult ) {
-            Cache::put( $cacheKey, $uploadResult->toArray(), now()->addHours( 24 ) );
+            $this->cacheVerdict( $cacheKey, $uploadResult );
         }
 
         return $uploadResult ?? ScanResult::error( 'Failed to scan file', $this->getName() );
@@ -158,6 +157,21 @@ class VirusTotalScanner implements MalwareScannerInterface
     public function getName(): string
     {
         return 'virustotal';
+    }
+
+    /**
+     * Remember a verdict for a day.
+     *
+     * An error or an unfinished analysis isn't a verdict: remembering it
+     * would keep the file from being checked again.
+     *
+     * @since 1.0.2
+     */
+    protected function cacheVerdict( string $cacheKey, ScanResult $result ): void
+    {
+        if ( $result->isClean() || $result->isInfected() ) {
+            Cache::put( $cacheKey, $result->toArray(), now()->addHours( 24 ) );
+        }
     }
 
     /**
@@ -327,6 +341,11 @@ class VirusTotalScanner implements MalwareScannerInterface
                 'suspicious' => $suspicious,
                 'undetected' => $stats['undetected'] ?? 0,
             ] );
+        }
+
+        // No engine has given an answer yet, so there is nothing to call clean.
+        if ( 0 === $totalDetections + ( $stats['undetected'] ?? 0 ) + ( $stats['harmless'] ?? 0 ) ) {
+            return ScanResult::pending( $this->getName() );
         }
 
         return ScanResult::clean( $this->getName(), [

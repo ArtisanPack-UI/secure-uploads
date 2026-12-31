@@ -56,7 +56,7 @@ If you need rolling rotation, build your own signed URL scheme in your controlle
 
 ## What happens to quarantined files long-term?
 
-Nothing automatic — they stay in the quarantine path until you delete them. `security:cleanup-files` doesn't touch quarantined files (intentional; quarantined files are evidence). Build your own retention policy when needed:
+Nothing automatic — they stay in the quarantine path until you delete them. `security:cleanup-files` doesn't touch quarantined files or infected ones unless you pass `--only-infected` (intentional; they are evidence). Build your own retention policy when needed:
 
 ```php
 SecureUploadedFile::where('scan_status', 'infected')

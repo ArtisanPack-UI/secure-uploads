@@ -4,35 +4,34 @@ title: Artisan Commands
 
 # Artisan Commands
 
-Two maintenance commands. Both are safe to schedule via Laravel's scheduler.
+Two maintenance commands. Only `security:scan-quarantine` is meant for the scheduler: `security:cleanup-files` asks for confirmation, so it deletes nothing when it runs unattended.
 
 ## `security:cleanup-files`
 
-Removes expired or old uploaded files from disk and database.
+Removes old uploaded files that aren't attached to a record from disk and database.
 
 ```bash
 php artisan security:cleanup-files
-php artisan security:cleanup-files --older-than=30
+php artisan security:cleanup-files --days=30
 php artisan security:cleanup-files --dry-run
 ```
 
 | Option | Default | Notes |
 |---|---|---|
-| `--older-than={days}` | (config-driven) | Override the retention window for this run |
+| `--days={n}` | 30 | Delete files older than this many days |
 | `--dry-run` | false | Print what would be deleted without deleting |
-| `--disk={name}` | all configured disks | Limit cleanup to a specific disk |
+| `--include-attached` | false | Also delete files that are attached to a record |
+| `--only-infected` | false | Delete only infected files, attached or not |
 
-The command processes files whose `expires_at` has passed (if set) and files older than the retention window without recent access. Deletion fires no events — pair with your own pruning audit if you need a trail.
+Infected and quarantined files are kept unless you pass `--only-infected`, which deletes the infected ones.
 
-Schedule in `app/Console/Kernel.php`:
+> **Warning:** "Attached" means attached through `HasSecureFiles`. If you call `store()` yourself and keep the identifier in your own column, the command can't tell that the file is in use and will delete it. Run it with `--dry-run` first.
 
-```php
-$schedule->command('security:cleanup-files')->daily();
-```
+Deletion fires no events — pair with your own pruning audit if you need a trail.
 
 ## `security:scan-quarantine`
 
-Processes the quarantine queue for the async scanning workflow.
+Scans files that are waiting for a scan, and retries the ones that couldn't be scanned. It stops with an error when no real scanner is configured.
 
 ```bash
 php artisan security:scan-quarantine
@@ -42,14 +41,15 @@ php artisan security:scan-quarantine --limit=200
 | Option | Default | Notes |
 |---|---|---|
 | `--limit={n}` | 100 | Maximum files to process per run |
-| `--driver={name}` | configured driver | Override the scanner for this run (e.g. force `virustotal` while debugging) |
+| `--delete-infected` | false | Delete infected files straight away |
 
 For each pending file:
 
 1. Runs the configured scanner.
-2. On clean: moves the file to its normal storage location, sets `scan_status = clean`, fires `FileUploaded`.
-3. On infected: keeps the file in quarantine, sets `scan_status = infected`, fires `MalwareDetected`.
-4. On scanner error: sets `scan_status = error`. The file stays in quarantine and a subsequent run will retry.
+2. On clean: sets `scan_status = clean`, and signed URLs start to work.
+3. On infected: sets `scan_status = infected`, fires `MalwareDetected`. Signed URLs stay refused.
+4. On no answer yet: keeps `scan_status = pending`. A later run asks again.
+5. On scanner error: sets `scan_status = error`. A later run retries.
 
 Schedule frequently in async mode:
 
@@ -57,9 +57,9 @@ Schedule frequently in async mode:
 $schedule->command('security:scan-quarantine')->everyFiveMinutes();
 ```
 
-The frequency should match how quickly your users expect their uploads to become available. Sync mode (`async = false`) doesn't need this command.
+The frequency should match how quickly your users expect their uploads to become available. In sync mode (`async = false`), run it once after you switch scanning on, because older files are refused until they are scanned.
 
 ## When to use which
 
-- `cleanup-files` — always. Free disk space + DB rows for orphaned / expired uploads.
-- `scan-quarantine` — only when `malwareScanning.async = true`. Without async mode, scanning happens inline and there's nothing to drain.
+- `cleanup-files` — by hand, to free disk space + DB rows from orphaned uploads.
+- `scan-quarantine` — on a schedule when `malwareScanning.async = true` or `failOnScanError = false`, and once after you switch scanning on.

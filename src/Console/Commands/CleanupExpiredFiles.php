@@ -15,6 +15,7 @@ declare( strict_types=1 );
 
 namespace ArtisanPackUI\SecureUploads\Console\Commands;
 
+use ArtisanPackUI\SecureUploads\FileUpload\ScanResult;
 use ArtisanPackUI\SecureUploads\Models\SecureUploadedFile;
 use Illuminate\Console\Command;
 
@@ -25,13 +26,14 @@ class CleanupExpiredFiles extends Command
      */
     protected $signature = 'security:cleanup-files
                             {--days=30 : Delete files older than this many days}
-                            {--only-infected : Only delete infected files}
+                            {--only-infected : Only delete infected files, attached or not}
+                            {--include-attached : Also delete files that are attached to a record}
                             {--dry-run : Show what would be deleted without actually deleting}';
 
     /**
      * The console command description.
      */
-    protected $description = 'Remove expired or old uploaded files';
+    protected $description = 'Remove old uploaded files that are not attached to a record';
 
     /**
      * Execute the console command.
@@ -56,6 +58,14 @@ class CleanupExpiredFiles extends Command
 
         if ( $onlyInfected ) {
             $query->infected();
+        } else {
+            // Quarantined and infected files are kept until someone decides.
+            $query->where( 'scan_status', '!=', ScanResult::STATUS_INFECTED )
+                ->whereNull( 'metadata->quarantined_at' );
+
+            if ( ! $this->option( 'include-attached' ) ) {
+                $query->whereNull( 'fileable_id' );
+            }
         }
 
         $files = $query->get();

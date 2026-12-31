@@ -98,25 +98,40 @@ class ValidateFileUpload
     }
 
     /**
-     * Get all uploaded files from the request.
+     * Get all uploaded files from the request, flattened to dot-notated keys.
      *
-     * @return array<string, UploadedFile|UploadedFile[]>
+     * Recurses into nested arrays (e.g. `files[images][avatars][0]`) so that
+     * a deeply nested field can't skip validation.
+     *
+     * @return array<string, UploadedFile>
      */
     protected function getAllUploadedFiles( Request $request ): array
     {
         $files = [];
-
-        foreach ( $request->allFiles() as $key => $file ) {
-            if ( is_array( $file ) ) {
-                foreach ( $file as $index => $f ) {
-                    $files[ "{$key}.{$index}" ] = $f;
-                }
-            } else {
-                $files[ $key ] = $file;
-            }
-        }
+        $this->flattenUploadedFiles( $request->allFiles(), '', $files );
 
         return $files;
+    }
+
+    /**
+     * Collect every uploaded file in a nested array, keyed by its path.
+     *
+     * @since 1.0.2
+     *
+     * @param  array<int|string, mixed>     $input
+     * @param  array<string, UploadedFile>  $out
+     */
+    protected function flattenUploadedFiles( array $input, string $prefix, array &$out ): void
+    {
+        foreach ( $input as $key => $value ) {
+            $path = '' === $prefix ? (string) $key : "{$prefix}.{$key}";
+
+            if ( $value instanceof UploadedFile ) {
+                $out[ $path ] = $value;
+            } elseif ( is_array( $value ) ) {
+                $this->flattenUploadedFiles( $value, $path, $out );
+            }
+        }
     }
 
     /**
@@ -126,16 +141,8 @@ class ValidateFileUpload
     {
         $totalSize = 0;
 
-        foreach ( $request->allFiles() as $file ) {
-            if ( is_array( $file ) ) {
-                foreach ( $file as $f ) {
-                    if ( $f instanceof UploadedFile ) {
-                        $totalSize += $f->getSize() ?: 0;
-                    }
-                }
-            } elseif ( $file instanceof UploadedFile ) {
-                $totalSize += $file->getSize() ?: 0;
-            }
+        foreach ( $this->getAllUploadedFiles( $request ) as $file ) {
+            $totalSize += $file->getSize() ?: 0;
         }
 
         return $totalSize;

@@ -83,8 +83,8 @@ Each toggle controls a corresponding check in the validation pipeline. Leave the
 | `enabled` | Master toggle for malware scanning. When `false`, even configured scanners are skipped. |
 | `driver` | `null` (no-op), `clamav`, or `virustotal`. |
 | `failOnScanError` | When `true`, an upload is rejected if the scanner is unavailable or errors. When `false`, the upload proceeds and the error is logged. Default `true` (fail closed). |
-| `async` | When `true`, uploads are quarantined and scanned out-of-band by `security:scan-quarantine`. When `false`, the upload waits for the scan result synchronously. |
-| `quarantinePath` | Where async-mode files live until cleared. |
+| `async` | When `true`, uploads are refused by signed URLs until they are scanned out-of-band by `security:scan-quarantine`. When `false`, the upload waits for the scan result synchronously. |
+| `quarantinePath` | Where `quarantine()` moves a file. |
 | `clamav.*` | Socket path tried first, then binary fallback. Timeout applies to both. |
 | `virustotal.*` | API key required for the `virustotal` driver. |
 
