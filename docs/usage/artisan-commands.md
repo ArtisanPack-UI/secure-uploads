@@ -46,7 +46,7 @@ php artisan security:scan-quarantine --limit=200
 For each pending file:
 
 1. Runs the configured scanner.
-2. On clean: sets `scan_status = clean`, and signed URLs start to work.
+2. On clean: sets `scan_status = clean`, and signed URLs start to work. A file that was put in quarantine with `quarantine()` stays refused until someone removes its `quarantined_at` marker.
 3. On infected: sets `scan_status = infected`, fires `MalwareDetected`. Signed URLs stay refused.
 4. On no answer yet: keeps `scan_status = pending`. A later run asks again.
 5. On scanner error: sets `scan_status = error`. A later run retries.
@@ -57,9 +57,11 @@ Schedule frequently in async mode:
 $schedule->command('security:scan-quarantine')->everyFiveMinutes();
 ```
 
-The frequency should match how quickly your users expect their uploads to become available. In sync mode (`async = false`), run it once after you switch scanning on, because older files are refused until they are scanned.
+The frequency should match how quickly your users expect their uploads to become available. In sync mode (`async = false`), older files are refused until they are scanned. After you switch scanning on, run it until no file is `pending` or `error`: each run takes at most `--limit` files. If some stay on `error`, look into why the scanner fails.
+
+VirusTotal can still be working on a file when an upload in sync mode stops waiting for it. That file stays `pending`, so keep the command on a schedule with VirusTotal in sync mode too.
 
 ## When to use which
 
 - `cleanup-files` — by hand, to free disk space + DB rows from orphaned uploads.
-- `scan-quarantine` — on a schedule when `malwareScanning.async = true` or `failOnScanError = false`, and once after you switch scanning on.
+- `scan-quarantine` — on a schedule when `malwareScanning.async = true`, `failOnScanError = false` or the driver is `virustotal`, and until nothing is left after you switch scanning on.

@@ -75,7 +75,11 @@ The `security:scan-quarantine` command is intentionally simple — pick N files,
 - **Schedule frequency** should be tighter than user expectations. Every 5 minutes is reasonable for end-user uploads; every minute for higher SLAs. Don't run more often than the scanner driver can handle.
 - **`--limit`** defaults to 100. Bump it for higher throughput, drop it for very slow scanners. Tune empirically.
 - **Concurrency.** The command is single-threaded. Workers don't claim files, so two runs at the same time scan the same ones. Schedule it with `withoutOverlapping()`.
-- **Retries.** Files in `scan_status = 'error'` are retried on the next run. New files go first, then the ones that were tried longest ago. There's no retry limit — if your scanner is broken, the queue keeps growing. Monitor `getPendingScanFiles()` count and alert.
+- **Retries.** Files in `scan_status = 'error'` are retried on the next run. New files go first, then the ones that were tried longest ago. There's no retry limit — if your scanner is broken, the queue keeps growing. Monitor both statuses and alert. `getPendingScanFiles()` returns only pending files, so count them yourself:
+
+  ```php
+  SecureUploadedFile::whereIn('scan_status', ['pending', 'error'])->count();
+  ```
 
 ## Recovering from a backlog
 

@@ -82,7 +82,9 @@ class VirusTotalScanner implements MalwareScannerInterface
         $hash = hash_file( 'sha256', $filePath );
 
         // Check cache first
-        $cacheKey = 'virustotal_scan_' . $hash;
+        // Verdicts cached before 1.0.2 can say clean without any engine's answer,
+        // so they aren't used.
+        $cacheKey = 'virustotal_scan_v2_' . $hash;
         if ( $cached = Cache::get( $cacheKey ) ) {
             return ScanResult::fromArray( $cached );
         }

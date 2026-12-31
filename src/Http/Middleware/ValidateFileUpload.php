@@ -127,6 +127,11 @@ class ValidateFileUpload
             $path = '' === $prefix ? (string) $key : "{$prefix}.{$key}";
 
             if ( $value instanceof UploadedFile ) {
+                // `files[a.b]` and `files[a][b]` have the same path.
+                while ( isset( $out[ $path ] ) ) {
+                    $path .= '*';
+                }
+
                 $out[ $path ] = $value;
             } elseif ( is_array( $value ) ) {
                 $this->flattenUploadedFiles( $value, $path, $out );

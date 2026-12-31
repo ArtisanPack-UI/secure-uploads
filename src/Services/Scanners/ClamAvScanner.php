@@ -67,7 +67,11 @@ class ClamAvScanner implements MalwareScannerInterface
 
         // Try socket first (faster)
         if ( $this->isSocketAvailable() ) {
-            return $this->scanViaSocket( $filePath );
+            $result = $this->scanViaSocket( $filePath );
+
+            // The daemon often runs as another user and can't open the file
+            // itself, so it is sent the contents instead.
+            return $result->hasError() ? $this->scanViaStream( $filePath ) : $result;
         }
 
         // Fall back to binary
@@ -142,6 +146,84 @@ class ClamAvScanner implements MalwareScannerInterface
         socket_close( $socket );
 
         return $this->parseResponse( $response );
+    }
+
+    /**
+     * Scan a file by sending its contents to the ClamAV Unix socket.
+     *
+     * @since 1.0.2
+     */
+    protected function scanViaStream( string $filePath ): ScanResult
+    {
+        $file   = @fopen( $filePath, 'rb' );
+        $socket = @stream_socket_client( 'unix://' . $this->socketPath, $code, $message, $this->timeout );
+
+        try {
+            if ( false === $file || false === $socket ) {
+                return ScanResult::error( 'Failed to send the file to ClamAV', $this->getName() );
+            }
+
+            stream_set_timeout( $socket, $this->timeout );
+
+            $sent = $this->sendAll( $socket, "nINSTREAM\n" );
+
+            // Each part has its length in front, and a length of 0 ends the file.
+            while ( $sent && ! feof( $file ) ) {
+                $chunk = fread( $file, 65536 );
+
+                if ( false === $chunk ) {
+                    return ScanResult::error( 'Unable to read file', $this->getName() );
+                }
+
+                if ( '' !== $chunk ) {
+                    $sent = $this->sendAll( $socket, pack( 'N', strlen( $chunk ) ) . $chunk );
+                }
+            }
+
+            if ( $sent ) {
+                $this->sendAll( $socket, pack( 'N', 0 ) );
+            }
+
+            // Also read after a failed write: the daemon stops at its size
+            // limit and says so.
+            $response = (string) @stream_get_contents( $socket );
+
+            if ( ! $sent && '' === trim( $response ) ) {
+                return ScanResult::error( 'Failed to send the file to ClamAV', $this->getName() );
+            }
+
+            return $this->parseResponse( $response );
+        } finally {
+            if ( is_resource( $file ) ) {
+                fclose( $file );
+            }
+
+            if ( is_resource( $socket ) ) {
+                fclose( $socket );
+            }
+        }
+    }
+
+    /**
+     * Write everything to a stream.
+     *
+     * @since 1.0.2
+     *
+     * @param  resource  $stream
+     */
+    protected function sendAll( $stream, string $data ): bool
+    {
+        while ( '' !== $data ) {
+            $written = @fwrite( $stream, $data );
+
+            if ( false === $written || 0 === $written ) {
+                return false;
+            }
+
+            $data = substr( $data, $written );
+        }
+
+        return true;
     }
 
     /**

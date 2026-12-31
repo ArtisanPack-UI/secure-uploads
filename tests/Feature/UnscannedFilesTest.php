@@ -4,13 +4,16 @@ declare( strict_types=1 );
 
 use ArtisanPackUI\SecureUploads\Contracts\MalwareScannerInterface;
 use ArtisanPackUI\SecureUploads\Contracts\SecureFileStorageInterface;
+use ArtisanPackUI\SecureUploads\Events\FileUploadRejected;
 use ArtisanPackUI\SecureUploads\Events\MalwareDetected;
 use ArtisanPackUI\SecureUploads\FileUpload\ScanResult;
+use ArtisanPackUI\SecureUploads\Http\Middleware\ValidateFileUpload;
 use ArtisanPackUI\SecureUploads\Models\SecureUploadedFile;
 use ArtisanPackUI\SecureUploads\Services\Scanners\ClamAvScanner;
 use ArtisanPackUI\SecureUploads\Services\Scanners\VirusTotalScanner;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
@@ -252,6 +255,77 @@ describe( 'clamscan', function (): void {
     ] );
 } );
 
+describe( 'clamd', function (): void {
+    it( 'sends the contents when the daemon can\'t open the file', function ( string $contents, int $limit, string $status, ?string $threat ): void {
+        $socket = sys_get_temp_dir() . '/clamd-' . bin2hex( random_bytes( 4 ) );
+        $script = tempnam( sys_get_temp_dir(), 'clamd-' );
+        $file   = tempnam( sys_get_temp_dir(), 'upload-' );
+        file_put_contents( $file, $contents );
+        file_put_contents( $script, <<<'PHP'
+            <?php
+            [ , $path, $limit ] = $argv;
+            $server = stream_socket_server( 'unix://' . $path );
+            fwrite( STDOUT, "ready\n" );
+
+            for ( $i = 0; $i < 2; $i++ ) {
+                $client  = stream_socket_accept( $server, 10 );
+                $command = rtrim( fgets( $client ) );
+
+                if ( 'nINSTREAM' !== $command ) {
+                    fwrite( $client, substr( $command, 5 ) . ": Access denied. ERROR\n" );
+                    fclose( $client );
+                    continue;
+                }
+
+                $data = '';
+                while ( 0 < ( $size = unpack( 'N', stream_get_contents( $client, 4 ) )[1] ) ) {
+                    $data .= stream_get_contents( $client, $size );
+                    if ( strlen( $data ) > $limit ) {
+                        fwrite( $client, "INSTREAM size limit exceeded. ERROR\n" );
+                        fclose( $client );
+                        exit;
+                    }
+                }
+                fwrite( $client, str_ends_with( $data, 'EICAR' ) ? "stream: Eicar-Test FOUND\n" : "stream: OK\n" );
+                fclose( $client );
+            }
+            PHP );
+
+        $daemon = proc_open( [ PHP_BINARY, $script, $socket, (string) $limit ], [ 1 => [ 'pipe', 'w' ] ], $pipes );
+        fgets( $pipes[1] );
+
+        try {
+            $result = ( new ClamAvScanner( $socket, '/nonexistent', 10 ) )->scan( $file );
+        } finally {
+            proc_terminate( $daemon );
+            proc_close( $daemon );
+            array_map( 'unlink', array_filter( [ $socket, $script, $file ], 'file_exists' ) );
+        }
+
+        expect( $result->status )->toBe( $status )->and( $result->threatName )->toBe( $threat );
+    } )->with( [
+        'nothing found'       => [ 'hello', 1_000_000, 'clean', null ],
+        'an empty file'       => [ '', 1_000_000, 'clean', null ],
+        'a find at the end'   => [ str_repeat( 'a', 300_000 ) . 'EICAR', 1_000_000, 'infected', 'Eicar-Test' ],
+        'over the size limit' => [ str_repeat( 'a', 3_000_000 ), 100_000, 'error', null ],
+    ] );
+} );
+
+it( 'checks both files when two field names have the same path', function (): void {
+    Event::fake( [ FileUploadRejected::class ] );
+
+    $request = Request::create( '/x', 'POST', [], [], [ 'files' => [
+        'a.b' => UploadedFile::fake()->createWithContent( 'one.php', '<?php echo 1;' ),
+        'a'   => [ 'b' => UploadedFile::fake()->createWithContent( 'two.php', '<?php echo 2;' ) ],
+    ] ], [ 'HTTP_ACCEPT' => 'application/json' ] );
+
+    $response = app( ValidateFileUpload::class )->handle( $request, fn () => response( 'ok' ) );
+
+    expect( $response->getStatusCode() )->toBe( 422 )
+        ->and( json_decode( $response->getContent(), true )['errors'] )->toHaveCount( 2 );
+    Event::assertDispatchedTimes( FileUploadRejected::class, 2 );
+} );
+
 describe( 'VirusTotal', function (): void {
     beforeEach( function (): void {
         config( ['artisanpack.secure-uploads.malwareScanning.virustotal' => ['apiKey' => 'k', 'timeout' => 5, 'detectionThreshold' => 3]] );
@@ -276,6 +350,13 @@ describe( 'VirusTotal', function (): void {
             ->and( $scanner->scan( __FILE__ )->status )->toBe( 'clean' )
             ->and( $scanner->scan( __FILE__ )->status )->toBe( 'clean' );
         Http::assertSentCount( 2 );
+    } );
+
+    it( 'does not use a verdict that an earlier version cached', function (): void {
+        Cache::put( 'virustotal_scan_' . hash_file( 'sha256', __FILE__ ), ScanResult::clean( 'virustotal' )->toArray() );
+        Http::fake( ['*' => Http::response( ['data' => ['attributes' => []]] )] );
+
+        expect( ( new VirusTotalScanner() )->scan( __FILE__ )->status )->toBe( 'pending' );
     } );
 
     it( 'uses the threshold from the config', function (): void {
