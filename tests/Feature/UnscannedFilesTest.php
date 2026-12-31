@@ -7,6 +7,7 @@ use ArtisanPackUI\SecureUploads\Contracts\SecureFileStorageInterface;
 use ArtisanPackUI\SecureUploads\Events\FileUploadRejected;
 use ArtisanPackUI\SecureUploads\Events\MalwareDetected;
 use ArtisanPackUI\SecureUploads\FileUpload\ScanResult;
+use ArtisanPackUI\SecureUploads\Http\Middleware\ScanUploadedFiles;
 use ArtisanPackUI\SecureUploads\Http\Middleware\ValidateFileUpload;
 use ArtisanPackUI\SecureUploads\Models\SecureUploadedFile;
 use ArtisanPackUI\SecureUploads\Services\Scanners\ClamAvScanner;
@@ -325,6 +326,29 @@ it( 'checks both files when two field names have the same path', function (): vo
         ->and( json_decode( $response->getContent(), true )['errors'] )->toHaveCount( 2 );
     Event::assertDispatchedTimes( FileUploadRejected::class, 2 );
 } );
+
+it( 'scans both files when two field names have the same path', function ( string $infected ): void {
+    config( ['artisanpack.secure-uploads.malwareScanning.enabled' => true] );
+
+    $dotted = UploadedFile::fake()->createWithContent( 'one.txt', 'one' );
+    $nested = UploadedFile::fake()->createWithContent( 'two.txt', 'two' );
+
+    $scanner = Mockery::mock( MalwareScannerInterface::class );
+    $scanner->shouldReceive( 'isAvailable' )->andReturn( true );
+    $scanner->shouldReceive( 'getName' )->andReturn( 'fake' );
+    $scanner->shouldReceive( 'scan' )->andReturnUsing(
+        fn ( string $path ) => $infected === file_get_contents( $path ) ? ScanResult::infected( 'Eicar' ) : ScanResult::clean(),
+    );
+
+    $request = Request::create( '/x', 'POST', [], [], ['files' => [
+        'a.b' => $dotted,
+        'a'   => ['b' => $nested],
+    ]], ['HTTP_ACCEPT' => 'application/json'] );
+
+    $response = ( new ScanUploadedFiles( $scanner ) )->handle( $request, fn () => response( 'ok' ) );
+
+    expect( $response->getStatusCode() )->toBe( 422 );
+} )->with( ['one', 'two'] );
 
 describe( 'VirusTotal', function (): void {
     beforeEach( function (): void {
